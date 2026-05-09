@@ -99,6 +99,7 @@ SOUND_BOMB    = make_tone(220,  0.50)
 SOUND_JUMP    = make_tone(660,  0.15)
 SOUND_LEVELUP = make_fanfare()
 SOUND_VICTORY = make_victory_jingle()
+SOUND_GAMEOVER = make_tone(150, 1.0)
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -228,6 +229,7 @@ class Character:
         self.x = x
         self.y = y
         self.vel_y = 0
+        self.vel_x = 0
         self.is_jumping = False
         self.walk_idx = 0
         self.frames = self._bake_frames()
@@ -301,6 +303,8 @@ class Character:
     def update(self):
         self.vel_y += GRAVITY
         self.y += self.vel_y
+        self.x += self.vel_x
+        self.x = max(50, min(self.x, SCREEN_WIDTH - 100))
         ground = SCREEN_HEIGHT - 150
         if self.y >= ground:
             self.y = ground
@@ -563,11 +567,6 @@ class Game:
         pygame.draw.rect(bg, MEHAR_BROWN, (0, SCREEN_HEIGHT-120, SCREEN_WIDTH,10))
         for i in range(0, SCREEN_WIDTH, 40):
             pygame.draw.line(bg, (50,180,50), (i,SCREEN_HEIGHT-120), (i+15,SCREEN_HEIGHT-140),3)
-        for i in range(0, SCREEN_WIDTH, 300):
-            r = pygame.Rect(i+50, SCREEN_HEIGHT-105, 200,35)
-            pygame.draw.rect(bg, MEHAR_GOLD, r, border_radius=8)
-            pygame.draw.rect(bg, MEHAR_RED,  r, 2, border_radius=8)
-            bg.blit(self.small_font.render("MEHAR SWEET BAKERS", True, MEHAR_RED), (i+55, SCREEN_HEIGHT-97))
         self.background = bg
 
     def _build_posters(self):
@@ -690,6 +689,7 @@ class Game:
                     self.state = "GAMEOVER"
                     self.burst(self.character.x+30, self.character.y+30, RED)
                     self.notify("GAME OVER!  Press R to restart", RED, 3)
+                    if SOUND_GAMEOVER: SOUND_GAMEOVER.play()
                     return
 
         # Sweets
@@ -700,22 +700,15 @@ class Game:
                 self.notify(f"Yummy {s.sweet_type}! +1 Sweet", MEHAR_GREEN, 0.8)
                 if SOUND_EAT: SOUND_EAT.play()
 
-        # Bombs – must be jumped over, otherwise penalty
+        # Bombs – deadly if touched
         for b in self.bombs[:]:
             if cr.colliderect(b.get_rect()):
-                if self.character.is_jumping:
-                    # successfully jumped over bomb -> safe
-                    self.bombs.remove(b)
-                    self.burst(b.x, b.y, MEHAR_GOLD)
-                    self.notify("💨 Jumped over bomb! Safe!", MEHAR_GREEN, 0.8)
-                else:
-                    # not jumping -> penalty
-                    self.bombs.remove(b)
-                    self.burst(b.x, b.y, RED)
-                    self.notify("💣 BOOM! -5 Sweets!", RED, 1.5)
-                    if SOUND_BOMB: SOUND_BOMB.play()
-                    self.total_sweets = max(0, self.total_sweets - 5)
-                    self.jumps_in_lvl = max(0, self.jumps_in_lvl - 5)
+                self.state = "GAMEOVER"
+                self.bombs.remove(b)
+                self.burst(b.x, b.y, RED)
+                self.notify("💣 BOOM! Game Over!", RED, 1.5)
+                if SOUND_GAMEOVER: SOUND_GAMEOVER.play()
+                return
 
     def _draw_branding(self):
         logo = pygame.Rect(SCREEN_WIDTH-250, 15, 230, 70)
@@ -776,11 +769,11 @@ class Game:
 
         info = [
             ("🍬 COLLECT SWEETS – JUMP OVER BOMBS & HURDLES! 🍬", WHITE),
-            ("🎯 BARRIERS = DEATH / BOMBS = PENALTY",             WHITE),
+            ("🎯 BARRIERS = DEATH / BOMBS = DEATH",             WHITE),
             (f"📊 LEVEL {self.current_level}/100   🍭 SWEETS: {self.total_sweets}", MEHAR_GOLD),
             ("", None),
             ("⭐ CONTROLS:", MEHAR_GOLD),
-            ("SPACE / UP – Jump    R – Restart    Q – Quit", WHITE),
+            ("LEFT/RIGHT – Move    SPACE / UP – Jump    R – Restart    Q – Quit", WHITE),
         ]
         y = 280
         for text, col in info:
@@ -796,6 +789,8 @@ class Game:
         self.screen.blit(footer, (0, SCREEN_HEIGHT-50))
         self.screen.blit(self.small_font.render("© 2025 Mehar Sweet Bakers | Quality Since 1950", True, MEHAR_GOLD), (SCREEN_WIDTH//2-290, SCREEN_HEIGHT-42))
         self.screen.blit(self.small_font.render("Premium Quality Sweets – Taste the Tradition",   True, WHITE),       (SCREEN_WIDTH//2-265, SCREEN_HEIGHT-25))
+
+        self._draw_branding()
 
     def _draw_gameover(self):
         ov = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT)); ov.set_alpha(200); ov.fill(BLACK)
@@ -854,6 +849,10 @@ class Game:
                         self.state = "PLAYING"
                     elif self.state == "PLAYING" and event.key in (pygame.K_SPACE, pygame.K_UP):
                         self.character.jump()
+                    elif self.state == "PLAYING" and event.key == pygame.K_LEFT:
+                        self.character.vel_x = -5
+                    elif self.state == "PLAYING" and event.key == pygame.K_RIGHT:
+                        self.character.vel_x = 5
                     elif self.state == "LEVEL_COMPLETE" and event.key == pygame.K_SPACE:
                         self.lvl_overlay = None
                         if self.current_level > 100:
@@ -864,6 +863,9 @@ class Game:
                             self.show_mehar_msg("victory")
                         else:
                             self.state = "PLAYING"
+                elif event.type == pygame.KEYUP:
+                    if event.key in (pygame.K_LEFT, pygame.K_RIGHT):
+                        self.character.vel_x = 0
                 elif event.type == pygame.MOUSEBUTTONDOWN:
                     if self.state == "MENU":
                         if self.start_btn.handle_event(event):
